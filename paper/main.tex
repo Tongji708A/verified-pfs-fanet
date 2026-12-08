@@ -1,0 +1,300 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage{newtxtext}
+\usepackage[vvarbb]{newtxmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usetikzlibrary{positioning}
+\usetikzlibrary{calc}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\textfraction}{0.10}
+
+\definecolor{figBlue}{HTML}{0055B3}
+\definecolor{figAmber}{HTML}{B82514}
+\definecolor{figTeal}{HTML}{006B38}
+\definecolor{figNavy}{HTML}{003366}
+\definecolor{fillBlue}{HTML}{D9EAF9}
+\definecolor{fillAmber}{HTML}{FADBD2}
+\definecolor{fillTeal}{HTML}{D4EFE0}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\FPUF}{\texorpdfstring{\textsf{FANET-PUF}}{FANET-PUF}}
+\newcommand{\FPUFs}{\texorpdfstring{\textsf{FANET-PUF}$^*$}{FANET-PUF*}}
+\newcommand{\PFSF}{\texorpdfstring{\textsf{PFS-FANET}}{PFS-FANET}}
+
+\begin{document}
+
+\title{[Preliminary Work] Cryptanalysis and Dual-Layer Ephemeral Repair of a Lightweight PUF-Based Authentication Protocol for FANETs}
+
+\author{Hao~Xu,~\IEEEmembership{Member,~IEEE}%
+\thanks{\textbf{Preliminary Working Draft (December 2026, not yet peer-reviewed).} H.~Xu is with the College of Electronic and Information Engineering, Tongji University, Shanghai, China (electronic mail \texttt{hxu@tongji.edu.cn}). \textbf{Disclaimer and Rights Statement.} This preliminary manuscript reports independent non-commercial academic research provided strictly ``AS IS'' without warranty of any kind. All external schemes analyzed in this preliminary manuscript remain the exclusive intellectual property and credit of their respective original authors. Companion preliminary verification artifacts are archived at \url{https://github.com/Tongji708A/verified-pfs-fanet}.}}
+
+\maketitle
+
+\begin{abstract}
+Flying ad-hoc networks (FANETs) connect low-altitude unmanned aerial vehicles (UAVs) over open wireless links exposed to interception and physical capture. Wu \emph{et al.} recently proposed a physical unclonable function (PUF) authentication and key agreement scheme (\FPUF{}) using hash and XOR operations. The authors claim smart-card theft resistance, impersonation resistance, untraceability, ephemeral secret leakage (ESL) security and UAV capture resilience. We show that \FPUF{} fails across all four claims and contains three specification deadlocks. First, user registration cancels both user credentials during smart-card initialization, storing the unmasked gateway master verifier $h(ID_G \parallel s)$ on every card. One stolen smart card without password or biometric guesses passively decrypts $100\%$ of victim sessions and steals permanent UAV secrets. It also enables arbitrary user and UAV impersonation. Second, leaking the single short-term nonce $n_j$ with zero long-term keys recovers $100\%$ of session keys, refuting the ESL claim. Third, three verbatim specification mismatches cause $0\%$ honest login and $100\%$ unauthenticated card-replacement takeover. Fourth, static $MSG2$ masks enable zero-key tracking, raw PUF bit flips break availability and UAV capture exposes all past sessions. We construct \PFSF{} using double-masked per-user epoch keys, dual-layer Ed25519 ephemeral exchange and on-UAV $\mathrm{BCH}(15,5,7)$ fuzzy extraction. Native C11 benchmarks and twenty-eight Lean~4.31.0 theorems verify that \PFSF{} blocks all attacks in $0.420\,\mathrm{ms}$ with $5.2\%$ smaller wire messages.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Authenticated key agreement, cryptanalysis, flying ad-hoc network, formal verification, forward secrecy, physical unclonable function.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  scale=0.90, every node/.style={transform shape},
+  font=\footnotesize,
+  box/.style={draw=figNavy, rounded corners=3pt, thick, align=center, minimum height=0.92cm, inner sep=4.2pt},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+\node[font=\footnotesize\bfseries, text=figAmber] at (-4.40, 2.45) {(a) Protocol and Specification Failures in Wu \emph{et al.} (\textsf{FANET-PUF})};
+
+\node[box, fill=fillAmber, minimum width=3.62cm] (fcard) at (-6.55, 1.22) {Card Stores $C_i = h(ID_G \parallel s)$\\$B_i^* \neq B_i$ \& $h(s \parallel ID_G)$};
+\node[box, fill=fillAmber, minimum width=3.62cm] (fwire) at (-2.25, 1.22) {Wire $H_i = TID_i \oplus n_j$\\Static $n_j$ \& Raw Noisy PUF};
+
+\node[box, fill=fillAmber, minimum width=3.62cm] (fbrkl) at (-6.55, -0.52) {$100\%$ Victim $SK_{vj}$ \& $V_3$ Theft\\$100\%$ User \& UAV Impersonation\\$0\%$ Verbatim Login \& Replacement};
+\node[box, fill=fillAmber, minimum width=3.62cm] (fbrkr) at (-2.25, -0.52) {$100\%$ Single-$n_j$ ESL Break\\$100\%$ Zero-Key UAV/User Tracking\\$26.6\%$ Auth at $1\%$ PUF BER};
+
+\draw[arr, figAmber] (fcard.south) -- node[left, font=\scriptsize] {ATK-1, 3} (fbrkl.north);
+\draw[arr, figAmber] (fwire.south) -- node[right, font=\scriptsize] {ATK-2, 4} (fbrkr.north);
+
+\node[font=\footnotesize\bfseries, text=figBlue] at (4.90, 2.45) {(b) Repaired Architecture in \textsf{PFS-FANET}};
+
+\node[box, fill=fillBlue, minimum width=3.62cm] (pcard) at (2.75, 1.22) {Per-User $K_{G,i} = H(s,ID_i,ep_i)$\\Double-Masked Card \& Epoch DB};
+\node[box, fill=fillBlue, minimum width=3.62cm] (pwire) at (7.05, 1.22) {Ephemeral $X_i, Y_j$ + Encrypted $S_{iG}$\\On-UAV $28{\times}\mathrm{BCH}(15,5,7)$};
+
+\node[box, fill=fillTeal, text width=7.65cm] (pout) at (4.90, -0.52) {$0/1000$ Insider/Card/ESL/PFS Breaks, $100\%$ Auth at $1\%$ PUF BER\\$0.420\,\mathrm{ms}$ Single-Core C11 Latency, $1760\,\mathrm{bit}$ Wire ($-5.17\%$), $28$ Lean~4 Proofs};
+
+\draw[arr, figBlue] (pcard.south) -- ($(pout.north)+(-2.15,0)$);
+\draw[arr, figBlue] (pwire.south) -- ($(pout.north)+(2.15,0)$);
+\draw[dashed, thick, gray!70] (0.28, -1.25) -- (0.28, 2.72);
+\end{tikzpicture}
+\caption{Comparison between (a) the four break classes in Wu \emph{et al.} \cite{wu2025fanet} and (b) the repaired \PFSF{} architecture.}
+\label{fig:arch}
+\end{figure*}
+
+Low-altitude unmanned aerial vehicles (UAVs) form flying ad-hoc networks (FANETs) for inspection, logistics and emergency response. In typical deployments, remote operators authenticate through a trusted gateway node (GWN) to establish session keys with target UAVs \cite{wazid2019design}. Open wireless channels expose every packet to Dolev-Yao interception, modification and injection \cite{dolev1983security}. At the same time, lost user smart cards face power-analysis extraction and downed UAVs face physical memory readout \cite{messerges2002examining}.
+
+To reduce endpoint computation, Wu \emph{et al.} \cite{wu2025fanet} proposed a three-party PUF-based authentication and key agreement protocol (\FPUF{}). Their design uses hash functions, bitwise XOR, user biometric fuzzy extraction and an on-board UAV PUF. Section~V and Table~IV of \cite{wu2025fanet} claim fourteen security and functionality features ($FSF_1$--$FSF_{14}$). The authors highlight resistance to smart-card theft ($FSF_1$), impersonation ($FSF_3$) and untraceability ($FSF_4$). They also claim ephemeral secret leakage protection ($FSF_9$).
+
+A line-by-line audit of the \FPUF{} specification and protocol figure reveals that its core security guarantees collapse in polynomial time. First, the verbatim text and diagram contain three internal deadlocks that reject $100\%$ of honest logins and post-replacement cards. Second, even after patching those deadlocks to obtain a functional baseline (\FPUFs{}), four structural breaks remain. Every user smart card stores the identical unmasked gateway master verifier $C_i = h(ID_G \parallel s)$. Leaking the single short-term nonce $n_j$ exposes the session key without any long-term secret. Static $MSG2$ masks broadcast permanent UAV and user-pair beacons, while uncorrected PUF bit flips abort honest UAV verification.
+
+Fig.~\ref{fig:arch} contrasts these failures against our repaired scheme, \PFSF{}. Our contributions are fourfold.
+\begin{enumerate}
+\item \emph{Master-Verifier and Single-Nonce ESL Breaks:} We prove that $C_i = h(ID_G \parallel s)$ on any single stolen card enables $100\%$ passive victim session decryption, permanent UAV secret theft and arbitrary impersonation. We also show that leaking $n_j$ alone recovers $SK_{ij}$ with zero long-term keys, falsifying Section~V-I of \cite{wu2025fanet}.
+\item \emph{Lifecycle, Tracking and PUF Noise Breaks:} We expose three verbatim completeness deadlocks, $100\%$ unauthenticated card-replacement takeover, zero-key passive tracking, raw PUF bit-error collapse and zero forward secrecy under UAV capture.
+\item \emph{Dual-Layer Repaired Protocol (\PFSF{}):} We design \PFSF{} with double-masked per-user epoch keys, ephemeral Ed25519 key agreement coupled with an encrypted gateway bridge token and on-UAV $28{\times}\mathrm{BCH}(15,5,7)$ fuzzy extraction \cite{dodis2008fuzzy,bernstein2012high}.
+\item \emph{C11 Benchmarks and Lean~4 Verification:} We implement all attacks and \PFSF{} in self-contained C11 and mechanize twenty-eight zero-\texttt{sorry} theorems in Lean~4.31.0 \cite{moura2021lean}. \PFSF{} completes in $0.420\,\mathrm{ms}$ on one core and cuts total wire size from $1856$ to $1760$ bits.
+\end{enumerate}
+
+\section{Review of the Wu \emph{et al.} Protocol}
+\label{sec:review}
+
+\FPUF{} involves users $U_i$, gateway $GWN$ ($ID_G, s$) and UAVs $UA_j$ \cite{wu2025fanet}. All identifiers and hash outputs are $160$ bits (SHA-1), nonces are $128$ bits and timestamps are $32$ bits.
+
+\subsection{Registration Phases}
+In User Registration (Section~IV-A of \cite{wu2025fanet}), $U_i$ picks nonce $n_i$ and sends $TID_i = h(ID_i \parallel n_i)$ and $TPW_i = h(PW_i \parallel n_i)$ to $GWN$. Step~2 returns $TC_{ID_i}$ as follows.
+\begin{equation}
+TC_{ID_i} = TID_i \oplus TPW_i \oplus h(ID_G \parallel s).
+\label{eq:reg-tc}
+\end{equation}
+In Step~3, $U_i$ runs $(\sigma_i, \tau_i) = \mathrm{Gen}(BIO_i)$ and writes $\{A_i, B_i, C_i, \tau_i\}$ to smart card $SC_i$. Here $A_i = n_i \oplus h(ID_i \parallel \sigma_i)$, $B_i = h(ID_i \parallel TPW_i \parallel \sigma_i)$ and $C_i$ is defined below.
+\begin{equation}
+C_i = TC_{ID_i} \oplus TID_i \oplus TPW_i.
+\label{eq:reg-c}
+\end{equation}
+In UAV Registration (Section~IV-B), $GWN$ picks static nonce $n_j$ and challenge $C_j$. It sets $TID_j = h(ID_j \parallel n_j)$ and $TC_{ID_j} = h(TID_j \parallel s)$, then records $\{TC_{ID_j}, n_j, C_j, R_j\}$ with $R_j = \mathrm{PUF}(C_j)$. Meanwhile, $UA_j$ stores $\{C_j, ID_j, TC_{ID_j}\}$.
+
+\subsection{Authentication, Key Agreement and Card Replacement}
+During AKA (Section~IV-C and Fig.~2 of \cite{wu2025fanet}), $U_i$ reconstructs $\sigma_i^* = \mathrm{Rep}(BIO_i^*, \tau_i)$, $n_i^* = A_i \oplus h(ID_i \parallel \sigma_i^*)$, $TID_i^* = h(ID_i \parallel n_i^*)$ and $TPW_i^* = h(PW_i^* \parallel n_i^*)$. Step~1 checks $B_i^* = h(TID_i^* \parallel TPW_i^* \parallel n_i^*) \stackrel{?}{=} B_i$, sets $E_i = h(C_i \parallel TS_1)$ and $F_i = h(TID_i \parallel TPW_i \parallel TS_1)$, and sends $MSG1 = \{MAC_1, RID_j, G_i, F_i', TS_1\}$ with $MAC_1 = h(TID_i \parallel E_i \parallel TS_1)$, $RID_j = ID_j \oplus F_i$, $F_i' = E_i \oplus F_i$ and $G_i = TID_i \oplus F_i$.
+
+In Step~2, $GWN$ computes $M_1 = h(s \parallel ID_G)$, $E_i^* = h(M_1 \parallel TS_1)$, $F_i^* = E_i^* \oplus F_i'$ and $TID_i^* = G_i \oplus F_i^*$. After checking $MAC_1$, $GWN$ recovers $ID_j = RID_j \oplus F_i^*$, sets $V_1 = h(ID_j \parallel TC_{ID_j} \parallel R_j) \oplus n_j$, $F_i'' = F_i^* \oplus R_j$ and $H_i = TID_i^* \oplus n_j$, and sends $MSG2 = \{MAC_2, V_1, H_i, F_i'', TS_2\}$ with $MAC_2 = h(V_1 \parallel TID_j \parallel R_j \parallel TS_2)$.
+
+In Step~3, $UA_j$ evaluates raw $R_j^* = \mathrm{PUF}(C_j)$, recovers $n_j^* = V_1 \oplus h(ID_j \parallel TC_{ID_j} \parallel R_j^*)$ and $TID_j^* = h(ID_j \parallel n_j^*)$, and checks $MAC_2$. It then picks nonce $n_k$ and timestamp $TS_3$. Next, it derives $TID_i = H_i \oplus n_j^*$, $F_i = F_i'' \oplus R_j^*$, $RID_j = ID_j \oplus F_i$ and static secret $V_3 = h(TID_j^* \parallel TC_{ID_j})$. It computes the session key as follows.
+\begin{equation}
+SK_{ij} = h(V_3 \parallel TID_i \parallel RID_j \parallel n_k \parallel TS_3).
+\label{eq:orig-sk}
+\end{equation}
+Finally, $UA_j$ sends $MSG3 = \{V_5, V_4, TS_3, V_2\}$ where $V_5 = h(TID_i \parallel RID_j \parallel TS_3) \oplus n_k$, $V_4 = V_3 \oplus h(TID_i \parallel RID_j \parallel n_k)$ and $V_2 = h(ID_j \parallel TID_i \parallel TS_3) \oplus n_k$. User $U_i$ unmasks $n_k^*$, checks $V_2$, recovers $V_3^*$ from $V_4$ and computes $SK_{ij}^*$.
+
+In Smart Card Replacement (Section~IV-E), $U_i$ picks fresh $n_i'$, computes $TID_i' = h(ID_i \parallel n_i')$ and $TPW_i' = h(PW_i' \parallel n_i')$, and submits $\{TID_i', TPW_i'\}$. Step~2 allocates a new card whenever $TID_i'$ is absent from $GWN$'s database. Step~3 then sets $C_i^{\mathrm{new}} = TC_{ID_i} \oplus TID_i' \oplus TPW_i'$.
+
+\section{Cryptanalysis of \FPUF{}}
+\label{sec:attacks}
+
+We first document three verbatim specification deadlocks (\textsf{ATK-3}). Beyond verbatim specification errors, we also define the completeness-repaired baseline \FPUFs{} by aligning $B_i^*$ and $M_1 = h(ID_G \parallel s)$. Even on \FPUFs{}, \textsf{ATK-1}, \textsf{ATK-2} and \textsf{ATK-4} succeed with probability~$1$.
+
+\subsection{ATK-1: Universal Master-Verifier Exposure on Every Smart Card}
+Substituting \eqref{eq:reg-tc} into \eqref{eq:reg-c} cancels $TID_i$ and $TPW_i$ bitwise.
+\begin{align}
+C_i &= \bigl(TID_i \oplus TPW_i \oplus h(ID_G \parallel s)\bigr) \oplus TID_i \oplus TPW_i \nonumber\\
+    &= h(ID_G \parallel s).
+\label{eq:c-collapse}
+\end{align}
+Every registered smart card $SC_i$ stores the identical unmasked gateway master verifier $K_G = h(ID_G \parallel s)$. Under the stolen smart-card model of Section~V-A of \cite{wu2025fanet}, $\mathcal{A}$ extracts $C_a = K_G$ without password or biometric guesses. Any curious registered user $U_a$ holds the same $K_G$ as well.
+\begin{enumerate}
+\item \emph{Global Passive De-Anonymization, $V_3$ Theft and Session Decryption:} From any victim user $U_v$'s $MSG1$ and $MSG3$, $\mathcal{A}$ computes $E_v = h(C_a \parallel TS_1)$, $F_v = F_v' \oplus E_v$, $TID_v = G_v \oplus F_v$ and $ID_j = RID_j \oplus F_v$. Next, $\mathcal{A}$ computes $n_k = V_5 \oplus h(TID_v \parallel RID_j \parallel TS_3)$, extracts the UAV's permanent credential $V_3 = V_4 \oplus h(TID_v \parallel RID_j \parallel n_k)$ and recovers $SK_{vj}$ via \eqref{eq:orig-sk}. This refutes $FSF_1$ and $FSF_4$.
+\item \emph{Universal Arbitrary-Identity User Impersonation:} As shown in Fig.~2 of \cite{wu2025fanet}, $GWN$ stores no per-user lookup table and Step~2 checks only $MAC_1^* = h(TID^* \parallel h(K_G \parallel TS_1) \parallel TS_1)$. Holding $C_a$, $\mathcal{A}$ forges valid $MSG1$ packets for any victim $TID_v$ or arbitrary unregistered $TID_{\mathrm{fake}}$, refuting $FSF_3$ and $FSF_6$.
+\item \emph{Direct Target-UAV Impersonation:} Using harvested $V_3$ and $C_a$, $\mathcal{A}$ intercepts $U_v$'s $MSG1$ and forges $MSG3$ for any chosen $n_k^*$ without $GWN$ or $UA_j$, refuting $FSF_8$.
+\end{enumerate}
+
+\subsection{ATK-2: Single-Nonce Ephemeral Secret Leakage Break}
+Sections~V-I and~VI-C of \cite{wu2025fanet} claim that leaking $n_j$ or $n_k$ preserves $SK_{ij}$ ($FSF_9$). Suppose $\mathcal{A}$ observes public $(MSG1, MSG2, MSG3)$ and learns the single nonce $n_j$ alone, with zero long-term keys.
+\begin{align}
+TID_i &= H_i \oplus n_j, \quad n_k = V_5 \oplus h(TID_i \parallel RID_j \parallel TS_3), \nonumber\\
+V_3 &= V_4 \oplus h(TID_i \parallel RID_j \parallel n_k).
+\label{eq:esl-chain}
+\end{align}
+Here $RID_j \in MSG1$ and $TS_3 \in MSG3$ are public on the wire. Plugging $(V_3, TID_i, RID_j, n_k, TS_3)$ into \eqref{eq:orig-sk} yields $SK_{ij}$ and permanent secret $V_3$ with probability~$1$, directly falsifying Section~V-I.
+
+\subsection{ATK-3: Triple Specification Deadlock and Takeover}
+Executing \cite{wu2025fanet} verbatim reveals three lifecycle failures.
+\begin{enumerate}
+\item \emph{Login Verifier Mismatch:} Registration stores $B_i = h(ID_i \parallel TPW_i \parallel \sigma_i)$, whereas Login Step~1 checks $B_i^* = h(TID_i^* \parallel TPW_i^* \parallel n_i^*) \stackrel{?}{=} B_i$, aborting $100\%$ of honest logins.
+\item \emph{Gateway Hash-Order Reversal:} Registration sets $C_i = h(ID_G \parallel s)$, whereas $GWN$ Step~2 computes $M_1 = h(s \parallel ID_G)$. Whenever $ID_G \neq s$, $E_i^* \neq E_i$ and $MAC_1$ fails $100\%$ of the time. (Fig.~2 Step~3 also writes $F_i' \oplus R_j$ instead of $F_i'' \oplus R_j$.)
+\item \emph{Unauthenticated Replacement Takeover and Deadlock:} Replacement Step~2 grants a new card whenever $TID_i' = h(ID_i \parallel n_i')$ is not in $GWN$'s database, allowing anyone to request a card for any $ID_i$ using fresh $n_i'$. Because $GWN$ issues no new $TC_{ID_i}'$, Step~3 computes $C_i^{\mathrm{new}} = TC_{ID_i}^{\mathrm{old}} \oplus TID_i' \oplus TPW_i' \neq h(ID_G \parallel s)$, causing $0\%$ post-replacement login success.
+\end{enumerate}
+
+\subsection{ATK-4: Zero-Key Tracking, PUF Noise and PFS Collapse}
+Three further flaws persist in \FPUFs{}.
+\begin{enumerate}
+\item \emph{Zero-Key Passive Tracking:} Because $n_j$ is fixed at UAV registration, $V_1 = h(ID_j \parallel TC_{ID_j} \parallel R_j) \oplus n_j$ in $MSG2$ is bit-constant across every session targeting $UA_j$. Similarly, $H_i = TID_i \oplus n_j$ is constant for each $(U_i, UA_j)$ pair, and $H_a \oplus H_b = TID_a \oplus TID_b$ cancels $n_j$ across users.
+\item \emph{Uncorrected UAV PUF Noise:} Unlike user biometrics, Step~3 hashes raw physical $R_j^* = \mathrm{PUF}(C_j)$ inside $MAC_2^*$ with zero error correction. Any single bit flip across the $128$-bit PUF output alters $R_j^*$ and aborts $MAC_2^*$ with probability $1 - (1 - p_{\mathrm{ber}})^{128}$.
+\item \emph{Zero Forward Secrecy Under UAV Capture:} Capturing $\{C_j, ID_j, TC_{ID_j}\}$ and probing $\mathrm{PUF}(C_j) \to R_j$ after session completion recovers $n_j = V_1 \oplus h(ID_j \parallel TC_{ID_j} \parallel R_j)$ and decrypts $100\%$ of historical sessions via \eqref{eq:esl-chain}.
+\end{enumerate}
+
+\section{The Repaired \PFSF{} Protocol}
+\label{sec:repair}
+
+\PFSF{} uses the prime-order Ed25519 subgroup $\mathbb{G}_L$ with generator $B$ \cite{bernstein2012high} and SHA-256 oracles $H_{\mathsf{tag}}(\cdot)$. Identities and truncated MAC tags are $128$ bits ($16\,\mathrm{B}$).
+
+\subsection{Setup, Double-Masked Cards and BCH UAV Enrollment}
+$GWN$ generates master secret $s \in \{0,1\}^{256}$ and static keypair $(s_G, PK_G = s_G B)$.
+\begin{enumerate}
+\item \emph{User Registration and Local Update:} For user $ID_i$ at active epoch $ep_i \leftarrow 1$, $GWN$ records $(ID_i, ep_i)$ and derives per-user key $K_{G,i} = H_{\mathsf{usr}}(s, ID_i, ep_i)$. User $U_i$ runs $(\sigma_i, \tau_i) = \mathrm{FE.Gen}(BIO_i)$, samples $n_i \in \{0,1\}^{256}$, computes $TPW_i = H_{\mathsf{tpw}}(PW_i, n_i)$ and stores $\{A_i, B_i, C_i, \tau_i, ep_i\}$ on $SC_i$:
+\begin{align}
+A_i &= n_i \oplus H_{\mathsf{mn}}(ID_i, PW_i, \sigma_i), \nonumber\\
+C_i &= K_{G,i} \oplus H_{\mathsf{mk}}(ID_i, TPW_i, \sigma_i), \label{eq:pfs-card}\\
+B_i &= \lfloor H_{\mathsf{vb}}(ID_i, TPW_i, \sigma_i, K_{G,i}, ep_i) \rfloor_{128}. \nonumber
+\end{align}
+Local password or biometric updates re-mask $K_{G,i}$ under $(PW_i^{\mathrm{new}}, \sigma_i^{\mathrm{new}})$ without contacting $GWN$. Authenticated card replacement increments $ep_i \leftarrow ep_i + 1$ at $GWN$ and provisions $K_{G,i}'$, immediately revoking stolen cards from epoch $ep_i$.
+\item \emph{UAV Enrollment with On-Chip BCH Helper Data:} $GWN$ assigns $TC_{ID_j} = H_{\mathsf{tc}}(s, ID_j)$ and $256$-bit challenge $C_j$. $UA_j$ evaluates $28$ blocks of $15$-bit PUF output ($420$ bits), stores public $\mathrm{BCH}(15,5,7)$ ($t=3$) syndromes $W_j \in (\{0,1\}^{10})^{28}$ alongside $\{C_j, ID_j, TC_{ID_j}\}$, hashes the golden codeword vector to $R_j \in \{0,1\}^{256}$ and zeroes $R_j$. $GWN$ stores $K_{U,j} = H_{\mathsf{uav}}(TC_{ID_j}, R_j)$ and erases raw $R_j$.
+\end{enumerate}
+
+\subsection{Three-Message Dual-Layer Ephemeral AKA}
+\begin{enumerate}
+\item \emph{Step~1 ($U_i \to GWN$):} $U_i$ recovers $\sigma_i^* = \mathrm{FE.Rep}(BIO_i^*, \tau_i)$, unmasks $n_i^*$ and $K_{G,i}$ via \eqref{eq:pfs-card}, and verifies $B_i$. Next, $U_i$ samples ephemeral $x_i \xleftarrow{\$} \mathbb{Z}_L^*$, sets $X_i = x_i B$, derives $K_{\mathsf{env}} = H_{\mathsf{env}}(x_i PK_G, X_i, TS_1)$ and encrypts $CT_1 = (ID_i \parallel ID_j) \oplus K_{\mathsf{env}}$. $U_i$ computes the session bridge secret $S_{iG} = H_{\mathsf{sig}}(K_{G,i}, ID_i, ID_j, X_i, TS_1)$ and $MAC_1 = \lfloor H_{\mathsf{m1}}(K_{G,i}, S_{iG}, CT_1, X_i, TS_1) \rfloor_{128}$, then sends $MSG1 = \{X_i, CT_1, MAC_1, TS_1\}$ ($84\,\mathrm{B} = 672$ bits).
+\item \emph{Step~2 ($GWN \to UA_j$):} For fresh $TS_1$, $GWN$ computes $K_{\mathsf{env}} = H_{\mathsf{env}}(s_G X_i, X_i, TS_1)$, decrypts $(ID_i, ID_j)$, fetches active $ep_i$, derives $K_{G,i}$ and $S_{iG}$, and checks $MAC_1$. $GWN$ encrypts $S_{iG}$ to $UA_j$ as $V_1 = S_{iG} \oplus H_{\mathsf{v1}}(K_{U,j}, X_i, TS_2)$, computes $MAC_2 = \lfloor H_{\mathsf{m2}}(K_{U,j}, S_{iG}, ID_j, X_i, TS_2) \rfloor_{128}$ and sends $MSG2 = \{X_i, V_1, MAC_2, TS_2\}$ ($84\,\mathrm{B} = 672$ bits).
+\item \emph{Step~3 ($UA_j \to U_i$):} For fresh $TS_2$, $UA_j$ decodes $28$ noisy PUF blocks via syndrome lookup $W_j$ to reconstruct $R_j$, derives $K_{U,j} = H_{\mathsf{uav}}(TC_{ID_j}, R_j)$, zeroes $R_j$, unmasks $S_{iG}$ from $V_1$ and checks $MAC_2$. $UA_j$ samples $y_j \xleftarrow{\$} \mathbb{Z}_L^*$, sets $Y_j = y_j B$ and $K_{\mathsf{dh}} = y_j X_i$, derives
+\begin{equation}
+SK_{ij} = H_{\mathsf{sk}}(K_{\mathsf{dh}}, S_{iG}, ID_j, X_i, Y_j, TS_1, TS_3),
+\label{eq:pfs-sk}
+\end{equation}
+and sends $MSG3 = \{Y_j, MAC_3, TS_3\}$ ($52\,\mathrm{B} = 416$ bits) with $MAC_3 = \lfloor H_{\mathsf{m3}}(S_{iG}, K_{\mathsf{dh}}, ID_j, X_i, Y_j, TS_1, TS_3) \rfloor_{128}$.
+\item \emph{Step~4 ($U_i$ Finalization):} For fresh $TS_3$, $U_i$ computes $K_{\mathsf{dh}} = x_i Y_j$, verifies $MAC_3$, derives $SK_{ij}$ via \eqref{eq:pfs-sk} and erases $(x_i, S_{iG})$. Total wire size is $220\,\mathrm{B}$ ($1760$ bits).
+\end{enumerate}
+
+\begin{theorem}[Dual-Layer Security, Untraceability and BCH Reliability]
+\label{thm:security}
+In the random oracle model under the computational Diffie-Hellman (CDH) assumption on $\mathbb{G}_L$ \cite{lamacchia2007stronger}:
+(i) stolen cards without $(PW_i, BIO_i)$ and malicious insider users $U_a$ ($a \neq v$) have negligible advantage in recovering $K_{G,v}$ or forging $MSG1$/$MSG3$;
+(ii) $SK_{ij}$ in \eqref{eq:pfs-sk} remains indistinguishable from random under either simultaneous leakage of $(x_i, y_j)$ (ESL security) or post-session compromise of all long-term secrets $(s, s_G, K_{G,i}, K_{U,j})$ (forward secrecy);
+(iii) fresh $(x_i, y_j)$ make $(MSG1, MSG2, MSG3)$ unlinkable across sessions; and
+(iv) $\mathrm{BCH}(15,5,7)$ ($d_{\min}=7$) uniquely corrects up to $t=3$ bit errors per $15$-bit PUF block.
+\end{theorem}
+
+\emph{Proof Sketch:} In \eqref{eq:pfs-card}, $H_{\mathsf{mk}}(ID_i, TPW_i, \sigma_i)$ acts as an independent one-time pad over $K_{G,i}$ when $(PW_i, \sigma_i)$ remain unknown. Domain separation in $H_{\mathsf{usr}}(s, ID_a, ep_a)$ isolates $K_{G,a}$ from $K_{G,v}$. In \eqref{eq:pfs-sk}, if $(x_i, y_j)$ leak without long-term keys, $S_{iG}$ remains hidden behind $H_{\mathsf{v1}}(K_{U,j}, X_i, TS_2)$ in $V_1$. Conversely, if all long-term keys leak after erasing $(x_i, y_j)$, recovering $K_{\mathsf{dh}} = x_i y_j B$ from $(X_i, Y_j)$ reduces directly to CDH on $\mathbb{G}_L$. Finally, minimum Hamming distance $7 \ge 2(3)+1$ ensures disjoint radius-$3$ error balls. All twenty-eight structural and algebraic claims are machine-checked in Lean~4.31.0. \qed
+
+\section{Experimental and Formal Evaluation}
+\label{sec:eval}
+
+\begin{table}[!t]
+\centering
+\caption{Empirical Attack, Lifecycle and Overhead Comparison ($1000$ C11 Trials per Metric on \texttt{x86-64-Workstation})}
+\label{tab:attacks}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Security / Availability / Cost Metric} & \textbf{Wu \emph{et al.} \cite{wu2025fanet}} & \textbf{\PFSF{} (Ours)} \\
+\midrule
+Verbatim honest login / GWN $MAC_1$ (\textsf{ATK-3a,b}) & $0/1000$ ($0.0\%$) & $1000/1000$ ($100.0\%$) \\
+Unauth.\ card-replacement takeover (\textsf{ATK-3c}) & $1000/1000$ ($100.0\%$) & $0/1000$ ($0.0\%$) \\
+Post-replacement honest login (\textsf{ATK-3c}) & $0/1000$ ($0.0\%$) & $1000/1000$ ($100.0\%$) \\
+Card/insider victim $SK_{vj}$ \& $V_3$ theft (\textsf{ATK-1a}) & $1000/1000$ ($100.0\%$)$^{\dagger}$ & $0/1000$ ($0.0\%$) \\
+Arbitrary user / UAV impersonation (\textsf{ATK-1b,c}) & $1000/1000$ ($100.0\%$)$^{\dagger}$ & $0/1000$ ($0.0\%$) \\
+Ephemeral secret leakage (\textsf{ATK-2}: $n_j$ vs $x_i,y_j$) & $1000/1000$ ($100.0\%$)$^{\dagger}$ & $0/1000$ ($0.0\%$) \\
+Zero-key passive UAV / user tracking (\textsf{ATK-4a}) & $1000/1000$ ($100.0\%$)$^{\dagger}$ & $0/1000$ ($0.0\%$) \\
+Post-session capture historical $SK$ leak (\textsf{ATK-4c}) & $1000/1000$ ($100.0\%$)$^{\dagger}$ & $0/1000$ ($0.0\%$)$^{\ddagger}$ \\
+Honest UAV auth at $1.0\%$ / $2.0\%$ PUF BER (\textsf{ATK-4b}) & $26.6\%$ / $8.1\%$$^{\dagger}$ & $100.0\%$ / $99.0\%$ \\
+Total wire bandwidth ($3$ messages) & $1856\,\mathrm{bits}$ ($232\,\mathrm{B}$) & $1760\,\mathrm{bits}$ ($220\,\mathrm{B}$) \\
+Total handshake latency (paper est.\ / C11 measured) & $0.672\,\mathrm{ms}$ / $0.010\,\mathrm{ms}$ & \textbf{$0.420\,\mathrm{ms}$} \\
+\bottomrule
+\multicolumn{3}{@{}l@{}}{\scriptsize $^{\dagger}$Evaluated on completeness-patched \FPUFs{}. $^{\ddagger}$Under full compromise of $(s, s_G, K_{G,i}, K_{U,j})$.}
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_pfs_fanet_eval.pdf}
+\caption{Native C11 experimental results ($1000$ trials per point on \texttt{x86-64-Workstation}): (a) empirical break and deadlock rates across \textsf{ATK-1}--\textsf{ATK-4}; (b) honest UAV authentication availability across $0.0\%$--$5.0\%$ physical PUF bit error rates; and (c) single-core per-entity and total handshake latency.}
+\label{fig:eval}
+\end{figure*}
+
+We implemented verbatim \FPUF{}, patched \FPUFs{} and \PFSF{} in $810$ lines of dependency-free C11 (\texttt{Clang~22.1}, \texttt{-O3 -Wall -Wextra}). The code includes $256$-bit $\mathbb{F}_{2^{255}-19}$ field arithmetic, prime-order scalar arithmetic mod $L$, SHA-256 and $\mathrm{BCH}(15,5,7)$ syndrome decoding. All timings ran on one core of an AMD Ryzen Threadripper 7960X workstation (\texttt{x86-64-Workstation}). We also mechanized twenty-eight zero-\texttt{sorry} theorems across four Lean~4.31.0 modules ($29.32\,\mathrm{s}$ cold build). Table~\ref{tab:lean} indexes all four modules.
+
+\begin{table}[!t]
+\centering
+\caption{Twenty-Eight Zero-\texttt{sorry} Lean~4.31.0 Theorems in \texttt{VerifiedPFSFANET}}
+\label{tab:lean}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llc@{}}
+\toprule
+\textbf{Lean~4.31.0 Module} & \textbf{Mechanized Falsification \& Repair Claims} & \textbf{Thms} \\
+\midrule
+\texttt{MasterVerifierExposure...} & $C_i = h(ID_G\parallel s)$, victim $SK_{vj}/V_3$ theft, impersonation, OTP card & $7$ \\
+\texttt{SingleNonceESLAndDual...} & Single-$n_j$ ESL, UAV-capture PFS break, ECDHE+$S_{iG}$ dual layer & $7$ \\
+\texttt{SpecificationDeadlocks...} & $B_i^*$, $h(s\parallel ID_G)$, replacement takeover/deadlock, epoch revoke & $7$ \\
+\texttt{UntraceabilityPUFNoise...} & Static $V_1/H_i$ tracking, raw PUF abort, $\mathrm{BCH}(15,5,7)$, $1760<1856$ & $7$ \\
+\midrule
+\textbf{Total (\texttt{Audit/AxiomAudit})} & \textbf{Zero \texttt{sorry}, standard axioms only, $29.32\,\mathrm{s}$ cold build} & \textbf{$28$} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Table~\ref{tab:attacks} and Fig.~\ref{fig:eval} summarize the empirical findings.
+\begin{enumerate}
+\item \emph{100\% Break Reproduction vs.\ 0\% Under \PFSF{}:} Fig.~\ref{fig:eval}(a) confirms that verbatim \FPUF{} suffers $0/1000$ honest logins and $1000/1000$ unauthenticated card replacements. On patched \FPUFs{}, one stolen card $C_a$ achieves $1000/1000$ victim $SK_{vj}$ decryption, permanent $V_3$ theft, user impersonation and UAV impersonation. Leaking $n_j$ alone achieves $1000/1000$ ESL recovery, and UAV capture exposes $1000/1000$ past session keys. \PFSF{} reduces every attack rate to $0/1000$, even against a full insider user holding $K_{G,0}$, dual ephemeral leakage $(x_i, y_j)$ or post-session compromise of all long-term secrets.
+\item \emph{Resilience to Physical PUF Bit Errors:} In Fig.~\ref{fig:eval}(b), raw $128$-bit PUF hashing in \FPUFs{} drops honest authentication to $49.8\%$ at $0.5\%$ BER, $26.6\%$ at $1.0\%$ BER, $8.1\%$ at $2.0\%$ BER and $0.0\%$ at $5.0\%$ BER. With $28{\times}\mathrm{BCH}(15,5,7)$ syndrome decoding ($35\,\mathrm{B}$ helper data), \PFSF{} sustains $100.0\%$ ($1000/1000$) at $0.5\%$ and $1.0\%$ BER, $99.9\%$ at $1.5\%$ BER, $99.0\%$ at $2.0\%$ BER and $98.2\%$ at $3.0\%$ BER.
+\item \emph{Sub-Millisecond Latency and Smaller Wire Size:} In Fig.~\ref{fig:eval}(c), \PFSF{} completes the full three-party handshake in $0.420\,\mathrm{ms}$ ($0.210\,\mathrm{ms}$ on $U_i$, $0.069\,\mathrm{ms}$ on $GWN$ and $0.141\,\mathrm{ms}$ on $UA_j$), running $37.6\%$ below the $0.672\,\mathrm{ms}$ total budget reported in Table~II of \cite{wu2025fanet}. Compared with related three-party schemes \cite{wazid2019design,xu2023three,alladi2020harci,mahmood2022provably}, \PFSF{} upgrades security from $80$-bit SHA-1 to $128$-bit Ed25519 and SHA-256 while cutting wire traffic by $5.17\%$ ($1760$ vs.\ $1856$ bits).
+\end{enumerate}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We showed that Wu \emph{et al.}'s PUF-based FANET protocol stores the unmasked gateway master verifier on every user smart card. The protocol also succumbs to single-nonce ephemeral leakage, exhibits three verbatim specification deadlocks and lacks untraceability, PUF error correction and forward secrecy. Our repaired \PFSF{} protocol closes all four attack classes using double-masked per-user epoch keys and dual-layer Ed25519 ephemeral key agreement. It adds on-UAV $\mathrm{BCH}(15,5,7)$ fuzzy extraction and is verified by C11 benchmarks and twenty-eight Lean~4.31.0 theorems.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

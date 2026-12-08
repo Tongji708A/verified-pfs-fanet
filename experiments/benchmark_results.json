@@ -1,0 +1,77 @@
+{
+  "target_paper": "arXiv:2509.17409v1 (Wu, Jia, Wu & Zhu, FANET-PUF-AKA)",
+  "trials": 1000,
+  "atk3_deadlocks": {
+    "verbatim_login_ok": 0,
+    "verbatim_gwn_mac1_ok": 0,
+    "orig_unauth_replace_takeover": 1000,
+    "orig_post_replace_login_ok": 0,
+    "patched_honest_ok": 1000,
+    "pfs_honest_ok": 1000,
+    "pfs_unauth_replace_ok": 0,
+    "pfs_old_card_rejected": 1000,
+    "pfs_post_replace_ok": 1000
+  },
+  "atk1_master_verifier": {
+    "orig_passive_sk": 1000,
+    "orig_deanonymize": 1000,
+    "orig_v3_theft": 1000,
+    "orig_user_impers": 1000,
+    "orig_uav_impers": 1000,
+    "pfs_passive_sk": 0,
+    "pfs_user_impers": 0,
+    "pfs_uav_impers": 0
+  },
+  "atk2_esl": {
+    "orig_single_nj_esl": 1000,
+    "pfs_both_ephem_esl": 0
+  },
+  "atk4_privacy_puf_pfs": {
+    "orig_uav_link": 1000,
+    "orig_user_link": 1000,
+    "orig_pfs_break": 1000,
+    "pfs_uav_static_eq": 0,
+    "pfs_user_static_eq": 0,
+    "pfs_all_lt_compromise": 0,
+    "ber_pct": [
+      0.0,
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      3.0,
+      5.0
+    ],
+    "ber_orig_ok": [
+      1000,
+      498,
+      266,
+      135,
+      81,
+      15,
+      0
+    ],
+    "ber_pfs_ok": [
+      1000,
+      1000,
+      1000,
+      999,
+      990,
+      982,
+      853
+    ]
+  },
+  "performance": {
+    "orig_paper_claimed_ms": 0.672,
+    "orig_c11_hash_only_ms": 0.010126,
+    "pfs_user_ms": 0.209888,
+    "pfs_gwn_ms": 0.068687,
+    "pfs_uav_ms": 0.141022,
+    "pfs_total_ms": 0.419597,
+    "orig_wire_bits": 1856,
+    "pfs_wire_bits": 1760,
+    "orig_wire_bytes": 232,
+    "pfs_wire_bytes": 220
+  },
+  "environment": "Single-core native C11 benchmark (clang 22.1 -O3, prime-order Ed25519 subgroup G_L + 28xBCH(15,5,7))"
+}
